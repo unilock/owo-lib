@@ -13,13 +13,13 @@ import net.minecraft.recipe.RecipeEntry;
 import net.minecraft.recipe.RecipeManager;
 import net.minecraft.recipe.RecipeType;
 import net.minecraft.recipe.input.RecipeInput;
-import net.minecraft.resource.ResourceManager;
 import net.minecraft.util.Identifier;
 import net.minecraft.util.JsonHelper;
 import net.minecraft.util.collection.DefaultedList;
-import net.minecraft.util.profiler.Profiler;
 import net.minecraft.world.World;
 import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Pseudo;
+import org.spongepowered.asm.mixin.Unique;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
@@ -31,11 +31,20 @@ import java.util.Map;
 import java.util.Optional;
 
 @Mixin(RecipeManager.class)
+@Pseudo
 public abstract class RecipeManagerMixin {
 
-    @Inject(method = "apply(Ljava/util/Map;Lnet/minecraft/resource/ResourceManager;Lnet/minecraft/util/profiler/Profiler;)V", at = @At(value = "INVOKE", target = "Lnet/minecraft/recipe/RecipeEntry;<init>(Lnet/minecraft/util/Identifier;Lnet/minecraft/recipe/Recipe;)V"))
-    private void deserializeRecipeSpecificRemainders(Map<Identifier, JsonElement> map, ResourceManager resourceManager, Profiler profiler, CallbackInfo ci, @Local Map.Entry<Identifier, JsonElement> entry) {
-        var json = entry.getValue().getAsJsonObject();
+    @Unique
+	private static final ThreadLocal<Map.Entry<Identifier, JsonElement>> ENTRY = new ThreadLocal<>();
+
+    @Inject(method = "Lnet/minecraft/world/item/crafting/RecipeManager;apply(Ljava/util/Map;Lnet/minecraft/server/packs/resources/ResourceManager;Lnet/minecraft/util/profiling/ProfilerFiller;)V", at = @At(value = "INVOKE", target = "Ljava/util/Map$Entry;getKey()Ljava/lang/Object;"))
+    private void captureEntry(CallbackInfo ci, @Local Map.Entry<Identifier, JsonElement> entry) {
+        ENTRY.set(entry);
+    }
+
+    @Inject(method = "lambda$apply$0", at = @At(value = "INVOKE", target = "Lnet/minecraft/world/item/crafting/RecipeHolder;<init>(Lnet/minecraft/resources/ResourceLocation;Lnet/minecraft/world/item/crafting/Recipe;)V"))
+    private static void deserializeRecipeSpecificRemainders(CallbackInfo ci) {
+        var json = ENTRY.get().getValue().getAsJsonObject();
         if (!json.has("owo:remainders")) return;
 
         var remainders = new HashMap<Item, ItemStack>();
@@ -52,10 +61,10 @@ public abstract class RecipeManagerMixin {
         }
 
         if (remainders.isEmpty()) return;
-        RecipeRemainderStorage.store(entry.getKey(), remainders);
+        RecipeRemainderStorage.store(ENTRY.get().getKey(), remainders);
     }
 
-    @Inject(method = "getRemainingStacks", at = @At(value = "RETURN", ordinal = 0), locals = LocalCapture.CAPTURE_FAILHARD)
+    @Inject(method = "getRemainingItemsFor", at = @At(value = "RETURN", ordinal = 0), locals = LocalCapture.CAPTURE_FAILHARD)
     private <I extends RecipeInput, R extends Recipe<I>> void addRecipeSpecificRemainders(RecipeType<R> type, I inventory, World world, CallbackInfoReturnable<DefaultedList<ItemStack>> cir, Optional<RecipeEntry<R>> optional) {
         if (optional.isEmpty() || !RecipeRemainderStorage.has(optional.get().id())) return;
 

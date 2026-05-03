@@ -2,7 +2,6 @@ package io.wispforest.owo.mixin.text;
 
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
-import com.google.gson.JsonParseException;
 import com.google.gson.JsonPrimitive;
 import com.llamalad7.mixinextras.injector.v2.WrapWithCondition;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
@@ -10,14 +9,9 @@ import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
 import com.llamalad7.mixinextras.sugar.Share;
 import com.llamalad7.mixinextras.sugar.ref.LocalBooleanRef;
-import com.mojang.serialization.JsonOps;
-import io.netty.util.internal.StringUtil;
 import io.wispforest.owo.Owo;
-import io.wispforest.owo.text.LanguageAccess;
 import io.wispforest.owo.text.NestedLangHandler;
 import io.wispforest.owo.util.DataExtensionUtil;
-import net.minecraft.text.MutableText;
-import net.minecraft.text.TextCodecs;
 import net.minecraft.util.Language;
 import org.spongepowered.asm.mixin.*;
 import org.spongepowered.asm.mixin.injection.At;
@@ -28,13 +22,14 @@ import java.util.Set;
 import java.util.function.BiConsumer;
 
 @Mixin(Language.class)
+@Pseudo
 public class LanguageMixin {
 
     @Unique private static final String RICH_TRANSLATIONS_ENABLER = "rich_translations";
     @Unique private static final String NESTED_LANG_ENABLER = "nested_lang";
 
     @WrapOperation(
-        method = "load(Ljava/io/InputStream;Ljava/util/function/BiConsumer;)V",
+        method = "loadFromJson(Ljava/io/InputStream;Ljava/util/function/BiConsumer;Ljava/util/function/BiConsumer;)V",
         at = @At(value = "INVOKE", target = "Lcom/google/gson/JsonObject;entrySet()Ljava/util/Set;")
     )
     private static Set<Map.Entry<String, JsonElement>> deNestNestedKeys(
@@ -64,9 +59,9 @@ public class LanguageMixin {
     @Unique private static final String SKIP_NEXT = "skipNextKey";
 
     @WrapOperation(
-        method = "load(Ljava/io/InputStream;Ljava/util/function/BiConsumer;)V", at = @At(
+        method = "loadFromJson(Ljava/io/InputStream;Ljava/util/function/BiConsumer;Ljava/util/function/BiConsumer;)V", at = @At(
         value = "INVOKE",
-        target = "Lnet/minecraft/util/JsonHelper;asString(Lcom/google/gson/JsonElement;Ljava/lang/String;)Ljava/lang/String;"
+        target = "Lnet/minecraft/util/GsonHelper;convertToString(Lcom/google/gson/JsonElement;Ljava/lang/String;)Ljava/lang/String;"
     )
     )
     private static String handleRichTranslationsAndErrors(
@@ -81,16 +76,7 @@ public class LanguageMixin {
         var rich = richTranslationsEnabled.get();
         if (rich || nestedLangEnabled.get()) {
             try {
-                if (rich && !element.isJsonPrimitive() && LanguageAccess.textConsumer != null) {
-                    skipNext.set(true);
-
-                    MutableText text = (MutableText) TextCodecs.CODEC
-                        .parse(JsonOps.INSTANCE, element)
-                        .getOrThrow(JsonParseException::new);
-                    LanguageAccess.textConsumer.accept(name, text);
-
-                    return "";
-                } else if (element.isJsonPrimitive()) {
+                if (element.isJsonPrimitive()) {
                     return original.call(element, name);
                 } else {
                     skipNext.set(true);
@@ -110,8 +96,8 @@ public class LanguageMixin {
     }
 
     @WrapWithCondition(
-        method = "load(Ljava/io/InputStream;Ljava/util/function/BiConsumer;)V",
-        at = @At(value = "INVOKE", target = "Ljava/util/function/BiConsumer;accept(Ljava/lang/Object;Ljava/lang/Object;)V"))
+        method = "loadFromJson(Ljava/io/InputStream;Ljava/util/function/BiConsumer;Ljava/util/function/BiConsumer;)V",
+        at = @At(value = "INVOKE", target = "Ljava/util/function/BiConsumer;accept(Ljava/lang/Object;Ljava/lang/Object;)V", ordinal = 2))
     private static boolean doSkip(
         BiConsumer<Object, Object> biConsumer,
         Object t, Object u,
